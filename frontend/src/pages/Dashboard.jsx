@@ -6,6 +6,38 @@ import BottomNav from '../components/BottomNav';
 
 const fmt = (n) => '৳' + Number(n).toLocaleString('en-IN', { minimumFractionDigits: 2 });
 
+// Same resolve logic as History.jsx
+const resolve = (txn, myId) => {
+  const senderId   = String(txn.sender?._id   || txn.sender   || '');
+  const receiverId = String(txn.receiver?._id || txn.receiver || '');
+  const senderName   = txn.sender?.name   || 'Unknown';
+  const receiverName = txn.receiver?.name || 'Unknown';
+  const iAmSender   = senderId   === myId;
+  const iAmReceiver = receiverId === myId;
+
+  switch (txn.type) {
+    case 'send_money':
+      if (iAmSender)   return { icon: '💸', text: `Sent to ${receiverName}`,                  credit: false };
+      if (iAmReceiver) return { icon: '💸', text: `Received from ${senderName}`,              credit: true  };
+      break;
+    case 'cash_out':
+      if (iAmSender)   return { icon: '🏧', text: `Cash Out to ${receiverName}`,              credit: false };
+      if (iAmReceiver) return { icon: '🏧', text: `Cash In from ${senderName}`,               credit: true  };
+      break;
+    case 'cash_in':
+      if (iAmSender)   return { icon: '📥', text: `Cash In to ${receiverName}`,               credit: false };
+      if (iAmReceiver) return { icon: '📥', text: `Received Cash In from ${senderName}`,      credit: true  };
+      break;
+    case 'savings_deposit':
+      return { icon: '🏦', text: 'Deposited to Savings',                                      credit: false };
+    case 'savings_withdraw':
+      return { icon: '💰', text: 'Withdrawn from Savings',                                    credit: true  };
+    default:
+      return { icon: '📄', text: txn.type,                                                    credit: false };
+  }
+  return { icon: '📄', text: txn.type, credit: false };
+};
+
 export default function Dashboard() {
   const { user, refreshUser, logout } = useAuth();
   const navigate = useNavigate();
@@ -20,23 +52,9 @@ export default function Dashboard() {
       .finally(() => setLoading(false));
   }, []);
 
-  const getSign = (txn) => {
-    if (txn.type === 'cash_in' || txn.type === 'savings_withdraw') return '+';
-    if (String(txn.receiver?._id) === String(user?.id) && txn.type === 'send_money') return '+';
-    return '-';
-  };
-  const getColor = (txn) => getSign(txn) === '+' ? '#00D4AA' : '#FF7A2F';
-
-  const txnLabel = {
-    send_money:       '💸 Send Money',
-    cash_out:         '🏧 Cash Out',
-    cash_in:          '📥 Cash In',
-    savings_deposit:  '🏦 Savings Deposit',
-    savings_withdraw: '💰 Savings Withdraw',
-  };
-
   return (
     <div className="page dashboard-page">
+
       {/* Header */}
       <div className="dash-header">
         <div>
@@ -88,19 +106,24 @@ export default function Dashboard() {
       ) : (
         <div className="txn-list">
           {recentTxns.map((t) => {
-            const sign  = getSign(t);
-            const color = getColor(t);
-            const other = sign === '+' ? t.sender : t.receiver;
+            const { icon, text, credit } = resolve(t, String(user?.id));
+            const color = credit ? '#00D4AA' : '#FF7A2F';
+            const sign  = credit ? '+' : '-';
             return (
               <div className="txn-item" key={t._id}>
-                <div className="txn-icon">{txnLabel[t.type]?.split(' ')[0]}</div>
+                <div className="txn-icon">{icon}</div>
                 <div className="txn-info">
-                  <p className="txn-title">{txnLabel[t.type] || t.type}</p>
-                  <p className="txn-meta">
-                    {other?.name && `${sign === '+' ? 'From' : 'To'}: ${other.name}`}
-                    {t.fee > 0 && ` · Fee: ৳${t.fee}`}
+                  <p className="txn-title">{text}</p>
+                  <p className="txn-date">
+                    {t.fee > 0 && (
+                      <span style={{ color: 'var(--text-muted)', marginRight: '6px' }}>
+                        Fee: ৳{t.fee} ·
+                      </span>
+                    )}
+                    {new Date(t.createdAt).toLocaleDateString('en-GB', {
+                      day: '2-digit', month: 'short', year: 'numeric',
+                    })}
                   </p>
-                  <p className="txn-date">{new Date(t.createdAt).toLocaleDateString('en-GB', { day:'2-digit', month:'short', year:'numeric' })}</p>
                 </div>
                 <div className="txn-amount" style={{ color }}>
                   {sign}{fmt(t.amount)}
