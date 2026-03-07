@@ -8,27 +8,23 @@ const { protect } = require('../middleware/auth');
 router.get('/', protect, async (req, res) => {
   try {
     const user = await User.findById(req.user._id);
-    const pendingInterest = user.calculateSavingsInterest();
-    const projectedBalance = parseFloat((user.savingsBalance + pendingInterest).toFixed(2));
-    const annualEarning = parseFloat((projectedBalance * 0.10).toFixed(2));
-    const monthlyEarning = parseFloat((projectedBalance * 0.10 / 12).toFixed(2));
 
-    // Apply interest
-    if (pendingInterest > 0) {
-      user.savingsBalance += pendingInterest;
-      user.savingsLastUpdated = new Date();
-      await user.save();
-    }
+    // Use the correct method name from User model
+    user.applySavingsInterest();
+    await user.save();
+
+    const annualEarning = parseFloat((user.savingsBalance * 0.10).toFixed(2));
+    const monthlyEarning = parseFloat((user.savingsBalance * 0.10 / 12).toFixed(2));
 
     res.json({
       savingsBalance: parseFloat(user.savingsBalance.toFixed(2)),
       interestRate: 10,
       annualEarning,
       monthlyEarning,
-      lastUpdated: user.savingsLastUpdated
+      lastUpdated: user.lastSavingsUpdate   // fixed field name
     });
   } catch (err) {
-    res.status(500).json({ message: 'Server error' });
+    res.status(500).json({ message: 'Server error', error: err.message });
   }
 });
 
@@ -44,7 +40,7 @@ router.post('/deposit', protect, async (req, res) => {
     if (depositAmount < 100)
       return res.status(400).json({ message: 'Minimum deposit amount is ৳100' });
 
-    const user = await User.findById(req.user._id);
+    const user = await User.findById(req.user._id).select('+pin');
     const isMatch = await user.comparePin(pin);
     if (!isMatch) return res.status(401).json({ message: 'Invalid PIN' });
 
@@ -52,14 +48,11 @@ router.post('/deposit', protect, async (req, res) => {
       return res.status(400).json({ message: 'Insufficient balance' });
 
     // Apply any pending interest first
-    const interest = user.calculateSavingsInterest();
-    if (interest > 0) {
-      user.savingsBalance += interest;
-    }
+    user.applySavingsInterest();   // fixed method name
 
     user.balance -= depositAmount;
     user.savingsBalance += depositAmount;
-    user.savingsLastUpdated = new Date();
+    user.lastSavingsUpdate = new Date();   // fixed field name
 
     await user.save();
 
@@ -70,7 +63,6 @@ router.post('/deposit', protect, async (req, res) => {
       amount: depositAmount,
       fee: 0,
       note: 'Savings deposit',
-      status: 'completed'
     });
 
     res.json({
@@ -95,23 +87,19 @@ router.post('/withdraw', protect, async (req, res) => {
     if (withdrawAmount < 100)
       return res.status(400).json({ message: 'Minimum withdrawal is ৳100' });
 
-    const user = await User.findById(req.user._id);
+    const user = await User.findById(req.user._id).select('+pin');
     const isMatch = await user.comparePin(pin);
     if (!isMatch) return res.status(401).json({ message: 'Invalid PIN' });
 
-    // Apply pending interest
-    const interest = user.calculateSavingsInterest();
-    if (interest > 0) {
-      user.savingsBalance += interest;
-      user.savingsLastUpdated = new Date();
-    }
+    // Apply pending interest first
+    user.applySavingsInterest();   // fixed method name
 
     if (user.savingsBalance < withdrawAmount)
       return res.status(400).json({ message: 'Insufficient savings balance' });
 
     user.savingsBalance -= withdrawAmount;
     user.balance += withdrawAmount;
-    user.savingsLastUpdated = new Date();
+    user.lastSavingsUpdate = new Date();   // fixed field name
 
     await user.save();
 
@@ -122,7 +110,6 @@ router.post('/withdraw', protect, async (req, res) => {
       amount: withdrawAmount,
       fee: 0,
       note: 'Savings withdrawal',
-      status: 'completed'
     });
 
     res.json({
