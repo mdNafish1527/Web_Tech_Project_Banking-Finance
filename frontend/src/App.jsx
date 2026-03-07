@@ -1,86 +1,70 @@
-import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import { AuthProvider, useAuth } from './context/AuthContext';
 
-import Landing from './pages/Landing';
-import Register from './pages/Register';
-import VerifyEmail from './pages/VerifyEmail';
-import Login from './pages/Login';
-import Dashboard from './pages/Dashboard';
-import SendMoney from './pages/SendMoney';
-import CashOut from './pages/CashOut';
-import CashIn from './pages/CashIn';
-import Savings from './pages/Savings';
-import History from './pages/History';
-import Profile from './pages/Profile';
+import Landing    from './pages/Landing';
+import Login      from './pages/Login';
+import Register   from './pages/Register';
+import Dashboard  from './pages/Dashboard';
+import SendMoney  from './pages/SendMoney';
+import CashOut    from './pages/CashOut';
+import CashIn     from './pages/CashIn';
+import Savings    from './pages/Savings';
+import History    from './pages/History';
+import Profile    from './pages/Profile';
 
-const ProtectedRoute = ({ children }) => {
+// Guard: redirect to /login if not authenticated
+function PrivateRoute({ children }) {
   const { user, loading } = useAuth();
-  if (loading) {
-    return (
-      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100dvh' }}>
-        <div className="spinner" style={{ width: 32, height: 32 }} />
-      </div>
-    );
-  }
+  if (loading) return <div className="full-loader">🍊 Loading…</div>;
   return user ? children : <Navigate to="/login" replace />;
-};
+}
 
-const PublicRoute = ({ children }) => {
+// Guard: redirect to /dashboard if already logged in
+function GuestRoute({ children }) {
   const { user, loading } = useAuth();
-  if (loading) return null;
-  return user ? <Navigate to="/dashboard" replace /> : children;
-};
+  if (loading) return <div className="full-loader">🍊 Loading…</div>;
+  return !user ? children : <Navigate to="/dashboard" replace />;
+}
 
-const AppRoutes = () => (
-  <Routes>
-    <Route path="/" element={<PublicRoute><Landing /></PublicRoute>} />
-    <Route path="/register" element={<PublicRoute><Register /></PublicRoute>} />
-    <Route path="/verify-email" element={<VerifyEmail />} />
-    <Route path="/login" element={<PublicRoute><Login /></PublicRoute>} />
-    <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
-    <Route path="/send-money" element={<ProtectedRoute><SendMoney /></ProtectedRoute>} />
-    <Route path="/cash-out" element={<ProtectedRoute><CashOut /></ProtectedRoute>} />
-    <Route path="/cash-in" element={<ProtectedRoute><CashIn /></ProtectedRoute>} />
-    <Route path="/savings" element={<ProtectedRoute><Savings /></ProtectedRoute>} />
-    <Route path="/history" element={<ProtectedRoute><History /></ProtectedRoute>} />
-    <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
-    <Route path="*" element={<Navigate to="/" replace />} />
-  </Routes>
-);
+function AppRoutes() {
+  return (
+    <Routes>
+      {/* Public */}
+      <Route path="/" element={<Landing />} />
+      <Route path="/login"    element={<GuestRoute><Login /></GuestRoute>} />
+      <Route path="/register" element={<GuestRoute><Register /></GuestRoute>} />
 
-const App = () => (
-  <BrowserRouter>
-    <AuthProvider>
-      <div className="app-shell">
+      {/* Protected */}
+      <Route path="/dashboard" element={<PrivateRoute><Dashboard /></PrivateRoute>} />
+      <Route path="/send-money" element={<PrivateRoute><SendMoney /></PrivateRoute>} />
+      <Route path="/cash-out"   element={<PrivateRoute><CashOut /></PrivateRoute>} />
+      <Route path="/cash-in"    element={<PrivateRoute><CashIn /></PrivateRoute>} />
+      <Route path="/savings"    element={<PrivateRoute><Savings /></PrivateRoute>} />
+      <Route path="/history"    element={<PrivateRoute><History /></PrivateRoute>} />
+      <Route path="/profile"    element={<PrivateRoute><Profile /></PrivateRoute>} />
+
+      {/* Fallback */}
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <AuthProvider>
         <AppRoutes />
-      </div>
-      <Toaster
-        position="top-center"
-        toastOptions={{
-          duration: 3500,
-          style: {
-            background: '#0D1526',
-            color: '#F0F4FF',
-            border: '1px solid rgba(255,255,255,0.08)',
-            borderRadius: '14px',
-            fontFamily: 'Plus Jakarta Sans, sans-serif',
-            fontSize: '0.875rem',
-            fontWeight: '500',
-            padding: '12px 16px',
-            boxShadow: '0 8px 32px rgba(0,0,0,0.5)'
-          },
-          success: {
-            iconTheme: { primary: '#00D4AA', secondary: '#0D1526' }
-          },
-          error: {
-            iconTheme: { primary: '#FF4B6E', secondary: '#0D1526' }
-          }
-        }}
-      />
-    </AuthProvider>
-  </BrowserRouter>
-);
-
-export default App;
+        <Toaster
+          position="top-center"
+          toastOptions={{
+            duration: 3000,
+            style: { background: '#1a2235', color: '#e8edf5', border: '1px solid #243047' },
+            success: { iconTheme: { primary: '#00D4AA', secondary: '#1a2235' } },
+            error:   { iconTheme: { primary: '#FF7A2F', secondary: '#1a2235' } },
+          }}
+        />
+      </AuthProvider>
+    </BrowserRouter>
+  );
+}
