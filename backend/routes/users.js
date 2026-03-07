@@ -1,43 +1,41 @@
-const mongoose = require('mongoose');
-const bcrypt = require('bcryptjs');
+const express = require('express');
+const router = express.Router();
+const User = require('../models/User');
+const { protect } = require('../middleware/auth');
 
-const userSchema = new mongoose.Schema({
-  name: { type: String, required: true, trim: true },
-  email: { type: String, required: true, unique: true, lowercase: true, trim: true },
-  pin: { type: String, required: true },          // hashed 5-digit PIN
-  accountType: { type: String, enum: ['personal', 'agent'], default: 'personal' },
-  balance: { type: Number, default: 0 },
-  savingsBalance: { type: Number, default: 0 },
-  isVerified: { type: Boolean, default: false },
-  otp: { type: String },                          // 6-digit OTP (plain, for demo)
-  otpExpires: { type: Date },
-  lastSavingsUpdate: { type: Date, default: Date.now },
-}, { timestamps: true });
+// ─── GET /api/users/search?email= ─────────────────────────────────────────
+router.get('/search', protect, async (req, res) => {
+  try {
+    const { email } = req.query;
+    if (!email) return res.status(400).json({ message: 'Email query is required' });
 
-// Hash PIN before saving
-userSchema.pre('save', async function (next) {
-  if (!this.isModified('pin')) return next();
-  this.pin = await bcrypt.hash(this.pin, 10);
-  next();
+    const user = await User.findOne({ email, isVerified: true });
+    if (!user) return res.status(404).json({ message: 'User not found' });
+
+    res.json({
+      id: user._id,
+      name: user.name,
+      email: user.email,
+      accountType: user.accountType,
+    });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
 });
 
-// Compare PIN
-userSchema.methods.comparePin = async function (candidatePin) {
-  return bcrypt.compare(candidatePin, this.pin);
-};
-
-// Calculate daily savings interest (10% p.a.)
-userSchema.methods.applySavingsInterest = function () {
-  if (this.savingsBalance <= 0) return;
-  const now = new Date();
-  const last = new Date(this.lastSavingsUpdate);
-  const daysDiff = (now - last) / (1000 * 60 * 60 * 24);
-  if (daysDiff >= 1) {
-    const dailyRate = 0.10 / 365;
-    const interest = this.savingsBalance * dailyRate * Math.floor(daysDiff);
-    this.savingsBalance += interest;
-    this.lastSavingsUpdate = now;
+// ─── GET /api/users/agents ─────────────────────────────────────────────────
+router.get('/agents', protect, async (req, res) => {
+  try {
+    const agents = await User.find({ accountType: 'agent', isVerified: true });
+    res.json(agents.map(a => ({
+      id: a._id,
+      name: a.name,
+      email: a.email,
+      balance: a.balance,
+    })));
+  } catch (err) {
+    res.status(500).json({ message: err.message });
   }
-};
+});
 
-module.exports = mongoose.model('User', userSchema);
+module.exports = router;
