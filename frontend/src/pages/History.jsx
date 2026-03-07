@@ -6,14 +6,6 @@ import BottomNav from '../components/BottomNav';
 
 const fmt = (n) => '৳' + Number(n).toLocaleString('en-IN', { minimumFractionDigits: 2 });
 
-const LABELS = {
-  send_money:       { icon: '💸', label: 'Send Money'       },
-  cash_out:         { icon: '🏧', label: 'Cash Out'         },
-  cash_in:          { icon: '📥', label: 'Cash In'          },
-  savings_deposit:  { icon: '🏦', label: 'Savings Deposit'  },
-  savings_withdraw: { icon: '💰', label: 'Savings Withdraw' },
-};
-
 export default function History() {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -36,41 +28,50 @@ export default function History() {
       .finally(() => setLoading(false));
   }, [filter, page]);
 
-  // ── Core logic: determine sign and other party correctly ──────────────────
-  const resolveTransaction = (txn) => {
-    const myId = String(user?.id);
+  // Build a human-readable description + sign for each transaction
+  const resolve = (txn) => {
+    const myId       = String(user?.id);
     const senderId   = String(txn.sender?._id   || txn.sender   || '');
     const receiverId = String(txn.receiver?._id || txn.receiver || '');
+    const senderName   = txn.sender?.name   || 'Unknown';
+    const receiverName = txn.receiver?.name || 'Unknown';
+    const iAmSender   = senderId   === myId;
+    const iAmReceiver = receiverId === myId;
 
-    const isSelf   = txn.type === 'savings_deposit' || txn.type === 'savings_withdraw';
-    const isSender = senderId === myId;
+    switch (txn.type) {
+      case 'send_money':
+        if (iAmSender)
+          return { icon: '💸', text: `Sent to ${receiverName}`,          sign: '-', credit: false };
+        if (iAmReceiver)
+          return { icon: '💸', text: `Received from ${senderName}`,      sign: '+', credit: true  };
+        break;
 
-    // For self-transactions (savings), sign depends on type
-    let sign;
-    if (isSelf) {
-      sign = txn.type === 'savings_withdraw' ? '+' : '-';
-    } else {
-      // Money comes IN when I'm the receiver, goes OUT when I'm the sender
-      sign = isSender ? '-' : '+';
+      case 'cash_out':
+        if (iAmSender)
+          return { icon: '🏧', text: `Cash Out to ${receiverName}`,      sign: '-', credit: false };
+        if (iAmReceiver)
+          return { icon: '🏧', text: `Cash In from ${senderName}`,       sign: '+', credit: true  };
+        break;
+
+      case 'cash_in':
+        if (iAmSender)
+          return { icon: '📥', text: `Cash In to ${receiverName}`,       sign: '-', credit: false };
+        if (iAmReceiver)
+          return { icon: '📥', text: `Received Cash In from ${senderName}`, sign: '+', credit: true };
+        break;
+
+      case 'savings_deposit':
+        return { icon: '🏦', text: 'Deposited to Savings',               sign: '-', credit: false };
+
+      case 'savings_withdraw':
+        return { icon: '💰', text: 'Withdrawn from Savings',             sign: '+', credit: true  };
+
+      default:
+        return { icon: '📄', text: txn.type,                             sign: '-', credit: false };
     }
 
-    // The "other" party is whoever is NOT me
-    // If I'm the sender → other is the receiver; if I'm the receiver → other is the sender
-    let otherName = null;
-    let direction = null;
-
-    if (isSelf) {
-      otherName = 'Savings Account';
-      direction = sign === '+' ? 'From' : 'To';
-    } else if (isSender) {
-      otherName = txn.receiver?.name || null;
-      direction = 'To';
-    } else {
-      otherName = txn.sender?.name || null;
-      direction = 'From';
-    }
-
-    return { sign, otherName, direction };
+    // Fallback if neither sender nor receiver matches
+    return { icon: '📄', text: txn.type, sign: '-', credit: false };
   };
 
   return (
@@ -83,11 +84,11 @@ export default function History() {
       {/* Filter tabs */}
       <div className="filter-tabs">
         {[
-          ['',               'All'         ],
-          ['send_money',     '💸 Send'     ],
-          ['cash_out',       '🏧 Cash Out' ],
-          ['cash_in',        '📥 Cash In'  ],
-          ['savings_deposit','🏦 Savings'  ],
+          ['',               'All'        ],
+          ['send_money',     '💸 Send'    ],
+          ['cash_out',       '🏧 Cash Out'],
+          ['cash_in',        '📥 Cash In' ],
+          ['savings_deposit','🏦 Savings' ],
         ].map(([val, label]) => (
           <button
             key={val}
@@ -105,30 +106,45 @@ export default function History() {
       ) : (
         <div className="txn-list">
           {txns.map((t) => {
-            const { sign, otherName, direction } = resolveTransaction(t);
-            const meta = LABELS[t.type] || { icon: '📄', label: t.type };
+            const { icon, text, sign, credit } = resolve(t);
+            const color = credit ? '#00D4AA' : '#FF7A2F';
 
             return (
               <div className="txn-item" key={t._id}>
-                <div className="txn-icon">{meta.icon}</div>
+                <div className="txn-icon">{icon}</div>
+
                 <div className="txn-info">
-                  <p className="txn-title">{meta.label}</p>
-                  <p className="txn-meta">
-                    {otherName
-                      ? `${direction}: ${otherName}`
-                      : '—'}
-                    {t.fee > 0 && ` · Fee: ৳${t.fee}`}
-                    {t.note  && ` · ${t.note}`}
-                  </p>
+                  {/* e.g. "Sent to Bob Hassan" or "Received from Alice Rahman" */}
+                  <p className="txn-title">{text}</p>
                   <p className="txn-date">
+                    {t.fee > 0 && (
+                      <span style={{ color: 'var(--text-muted)', marginRight: '8px' }}>
+                        Fee: ৳{t.fee}
+                      </span>
+                    )}
+                    {t.note && (
+                      <span style={{ color: 'var(--text-muted)', marginRight: '8px' }}>
+                        {t.note}
+                      </span>
+                    )}
                     {new Date(t.createdAt).toLocaleDateString('en-GB', {
                       day: '2-digit', month: 'short', year: 'numeric',
                       hour: '2-digit', minute: '2-digit',
                     })}
                   </p>
                 </div>
-                <div className="txn-amount" style={{ color: sign === '+' ? '#00D4AA' : '#FF7A2F' }}>
-                  {sign}{fmt(t.amount)}
+
+                <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                  <div className="txn-amount" style={{ color }}>
+                    {sign}{fmt(t.amount)}
+                  </div>
+                  <div style={{
+                    fontSize: '.68rem', fontWeight: 700, textTransform: 'uppercase',
+                    letterSpacing: '.06em', marginTop: '4px',
+                    color: credit ? 'rgba(0,212,170,.5)' : 'rgba(255,122,47,.5)',
+                  }}>
+                    {credit ? 'Credit' : 'Debit'}
+                  </div>
                 </div>
               </div>
             );
