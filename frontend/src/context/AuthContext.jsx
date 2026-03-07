@@ -1,20 +1,30 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { getMe } from '../api';
+import { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import api from '../api';
+import toast from 'react-hot-toast';
 
 const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [user, setUser]       = useState(null);
+  const [loading, setLoading] = useState(true);  // true while checking stored token
 
+  // ── On mount: restore session from localStorage ──────────────────────────
   useEffect(() => {
-    const token = localStorage.getItem('clt_token');
-    if (token) {
-      getMe()
-        .then((res) => setUser(res.data))
+    const token = localStorage.getItem('token');
+    const stored = localStorage.getItem('user');
+    if (token && stored) {
+      setUser(JSON.parse(stored));
+      // Re-validate token against server
+      api.get('/auth/me')
+        .then(({ data }) => {
+          setUser(data);
+          localStorage.setItem('user', JSON.stringify(data));
+        })
         .catch(() => {
-          localStorage.removeItem('clt_token');
-          localStorage.removeItem('clt_user');
+          // Token invalid — clear
+          localStorage.removeItem('token');
+          localStorage.removeItem('user');
+          setUser(null);
         })
         .finally(() => setLoading(false));
     } else {
@@ -22,24 +32,51 @@ export const AuthProvider = ({ children }) => {
     }
   }, []);
 
-  const loginUser = (token, userData) => {
-    localStorage.setItem('clt_token', token);
-    localStorage.setItem('clt_user', JSON.stringify(userData));
-    setUser(userData);
+  // ── Register ──────────────────────────────────────────────────────────────
+  const register = async ({ name, email, pin, accountType }) => {
+    const { data } = await api.post('/auth/register', { name, email, pin, accountType });
+    return data; // contains { otp, userId } for OTP step
   };
 
-  const logoutUser = () => {
-    localStorage.removeItem('clt_token');
-    localStorage.removeItem('clt_user');
+  // ── Verify Email OTP ──────────────────────────────────────────────────────
+  const verifyEmail = async ({ email, otp }) => {
+    const { data } = await api.post('/auth/verify-email', { email, otp });
+    localStorage.setItem('token', data.token);
+    localStorage.setItem('user', JSON.stringify(data.user));
+    setUser(data.user);
+    return data;
+  };
+
+  // ── Login ─────────────────────────────────────────────────────────────────
+  const login = async ({ email, pin }) => {
+    const { data } = await api.post('/auth/login', { email, pin });
+    localStorage.setItem('token', data.token);
+    localStorage.setItem('user', JSON.stringify(data.user));
+    setUser(data.user);
+    return data;
+  };
+
+  // ── Logout ────────────────────────────────────────────────────────────────
+  const logout = useCallback(() => {
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
     setUser(null);
-  };
+    toast.success('Logged out successfully');
+  }, []);
 
-  const updateUser = (updates) => {
-    setUser((prev) => ({ ...prev, ...updates }));
+  // ── Refresh user data (call after transactions) ────────────────────────────
+  const refreshUser = async () => {
+    try {
+      const { data } = await api.get('/auth/me');
+      setUser(data);
+      localStorage.setItem('user', JSON.stringify(data));
+    } catch {
+      // ignore
+    }
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, loginUser, logoutUser, updateUser }}>
+    <AuthContext.Provider value={{ user, loading, login, logout, register, verifyEmail, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );
@@ -47,6 +84,6 @@ export const AuthProvider = ({ children }) => {
 
 export const useAuth = () => {
   const ctx = useContext(AuthContext);
-  if (!ctx) throw new Error('useAuth must be used within AuthProvider');
+  if (!ctx) throw new Error('useAuth must be used inside AuthProvider');
   return ctx;
 };
