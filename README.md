@@ -16,6 +16,8 @@ A full-stack MERN mobile banking application like bKash/Nagad, built for semeste
 - **Transaction History** with filtering
 - **JWT-based** authentication (30-day tokens)
 - **Stunning dark UI** — mobile-first design
+- **Donation for Gaza** — all users can donate to the Gaza
+- **Pay Education Fee** — easy solution
 
 ---
 
