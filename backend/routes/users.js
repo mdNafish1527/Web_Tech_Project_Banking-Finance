@@ -1,51 +1,43 @@
-const express = require('express');
-const router = express.Router();
-const User = require('../models/User');
-const { protect } = require('../middleware/auth');
+const mongoose = require('mongoose');
+const bcrypt = require('bcryptjs');
 
-// @route GET /api/users/search?email=...
-router.get('/search', protect, async (req, res) => {
-  try {
-    const { email } = req.query;
-    if (!email) return res.status(400).json({ message: 'Email required' });
+const userSchema = new mongoose.Schema({
+  name: { type: String, required: true, trim: true },
+  email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+  pin: { type: String, required: true },          // hashed 5-digit PIN
+  accountType: { type: String, enum: ['personal', 'agent'], default: 'personal' },
+  balance: { type: Number, default: 0 },
+  savingsBalance: { type: Number, default: 0 },
+  isVerified: { type: Boolean, default: false },
+  otp: { type: String },                          // 6-digit OTP (plain, for demo)
+  otpExpires: { type: Date },
+  lastSavingsUpdate: { type: Date, default: Date.now },
+}, { timestamps: true });
 
-    const user = await User.findOne({ email: email.toLowerCase(), isVerified: true }).select(
-      'name email phone accountType'
-    );
-    if (!user) return res.status(404).json({ message: 'User not found' });
-
-    res.json(user);
-  } catch (err) {
-    res.status(500).json({ message: 'Server error' });
-  }
+// Hash PIN before saving
+userSchema.pre('save', async function (next) {
+  if (!this.isModified('pin')) return next();
+  this.pin = await bcrypt.hash(this.pin, 10);
+  next();
 });
 
-// @route GET /api/users/agents
-router.get('/agents', protect, async (req, res) => {
-  try {
-    const agents = await User.find({ accountType: 'agent', isVerified: true }).select(
-      'name email phone'
-    );
-    res.json(agents);
-  } catch (err) {
-    res.status(500).json({ message: 'Server error' });
+// Compare PIN
+userSchema.methods.comparePin = async function (candidatePin) {
+  return bcrypt.compare(candidatePin, this.pin);
+};
+
+// Calculate daily savings interest (10% p.a.)
+userSchema.methods.applySavingsInterest = function () {
+  if (this.savingsBalance <= 0) return;
+  const now = new Date();
+  const last = new Date(this.lastSavingsUpdate);
+  const daysDiff = (now - last) / (1000 * 60 * 60 * 24);
+  if (daysDiff >= 1) {
+    const dailyRate = 0.10 / 365;
+    const interest = this.savingsBalance * dailyRate * Math.floor(daysDiff);
+    this.savingsBalance += interest;
+    this.lastSavingsUpdate = now;
   }
-});
+};
 
-// @route PUT /api/users/profile
-router.put('/profile', protect, async (req, res) => {
-  try {
-    const { name, phone } = req.body;
-    const user = await User.findById(req.user._id);
-
-    if (name) user.name = name;
-    if (phone) user.phone = phone;
-
-    await user.save();
-    res.json({ message: 'Profile updated', user: { name: user.name, phone: user.phone } });
-  } catch (err) {
-    res.status(500).json({ message: 'Server error' });
-  }
-});
-
-module.exports = router;
+module.exports = mongoose.model('User', userSchema);
