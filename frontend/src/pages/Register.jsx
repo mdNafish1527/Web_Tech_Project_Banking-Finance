@@ -1,42 +1,39 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
-import { register } from '../api';
 import PinInput from '../components/PinInput';
 
-const Register = () => {
+export default function Register() {
+  const { register, verifyEmail } = useAuth();
   const navigate = useNavigate();
-  const [step, setStep] = useState(1);
+
+  const [step, setStep]   = useState(1); // 1 = details, 2 = OTP
   const [loading, setLoading] = useState(false);
-  const [form, setForm] = useState({
-    name: '', email: '', phone: '', pin: '', confirmPin: '', accountType: 'personal'
-  });
 
-  const handleChange = (e) => setForm({ ...form, [e.target.name]: e.target.value });
+  // Step 1 fields
+  const [name,        setName]        = useState('');
+  const [email,       setEmail]       = useState('');
+  const [pin,         setPin]         = useState('');
+  const [confirmPin,  setConfirmPin]  = useState('');
+  const [accountType, setAccountType] = useState('personal');
 
-  const handleNext = () => {
-    if (!form.name.trim()) return toast.error('Name is required');
-    if (!form.email.includes('@')) return toast.error('Enter a valid email');
-    if (!form.phone || form.phone.length < 10) return toast.error('Enter a valid phone number');
-    setStep(2);
-  };
+  // Step 2 fields
+  const [otp,     setOtp]     = useState('');
+  const [demoOtp, setDemoOtp] = useState('');  // shown for demo
 
-  const handleSubmit = async () => {
-    if (form.pin.length !== 5) return toast.error('PIN must be exactly 5 digits');
-    if (form.pin !== form.confirmPin) return toast.error('PINs do not match');
+  const handleRegister = async (e) => {
+    e.preventDefault();
+    if (!name.trim() || !email.trim()) { toast.error('Name and email required'); return; }
+    if (pin.length !== 5)  { toast.error('PIN must be 5 digits'); return; }
+    if (pin !== confirmPin){ toast.error('PINs do not match'); return; }
+
     setLoading(true);
     try {
-      const res = await register({
-        name: form.name,
-        email: form.email,
-        phone: form.phone,
-        pin: form.pin,
-        accountType: form.accountType
-      });
-      toast.success('Registration successful! Check your email for OTP.');
-      navigate('/verify-email', {
-        state: { email: form.email, otp: res.data.otp }
-      });
+      const data = await register({ name: name.trim(), email: email.trim().toLowerCase(), pin, accountType });
+      setDemoOtp(data.otp); // Show OTP in UI (demo mode — no real email)
+      toast.success('Account created! Check your OTP below.');
+      setStep(2);
     } catch (err) {
       toast.error(err.response?.data?.message || 'Registration failed');
     } finally {
@@ -44,166 +41,109 @@ const Register = () => {
     }
   };
 
+  const handleVerify = async (e) => {
+    e.preventDefault();
+    if (otp.length !== 6) { toast.error('Enter the 6-digit OTP'); return; }
+    setLoading(true);
+    try {
+      await verifyEmail({ email: email.trim().toLowerCase(), otp });
+      toast.success('Account verified! Welcome 🎉');
+      navigate('/dashboard');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Invalid OTP');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
-    <div style={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column' }}>
-      {/* Header */}
-      <div style={{ padding: '20px', display: 'flex', alignItems: 'center', gap: '12px' }}>
-        <button className="back-btn" onClick={() => step === 1 ? navigate('/') : setStep(1)}>←</button>
-        <div className="logo">
-          <div className="logo-icon">🍊</div>
+    <div className="auth-screen">
+      <div className="auth-card">
+        <div className="auth-logo">
+          <span className="logo-icon">🍊</span>
           <span className="logo-text">ClemenTine</span>
         </div>
-      </div>
 
-      {/* Progress */}
-      <div style={{ padding: '0 20px 20px', display: 'flex', gap: '8px' }}>
-        {[1, 2].map((s) => (
-          <div key={s} style={{
-            flex: 1, height: '4px', borderRadius: '2px',
-            background: s <= step ? 'var(--orange)' : 'var(--border)',
-            transition: 'background 0.3s'
-          }} />
-        ))}
-      </div>
-
-      <div className="page" style={{ paddingBottom: '40px' }}>
-        {step === 1 && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', animation: 'fadeInUp 0.4s ease' }}>
-            <div>
-              <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.6rem', fontWeight: '800', marginBottom: '6px' }}>
-                Create Account
-              </h2>
-              <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
-                Join ClemenTine — your money, elevated
-              </p>
-            </div>
-
-            {/* Account type */}
-            <div className="input-group">
-              <label className="input-label">Account Type</label>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                {['personal', 'agent'].map((type) => (
-                  <button
-                    key={type}
-                    onClick={() => setForm({ ...form, accountType: type })}
-                    style={{
-                      padding: '16px',
-                      background: form.accountType === type ? 'rgba(255,122,47,0.15)' : 'var(--bg-card)',
-                      border: `1.5px solid ${form.accountType === type ? 'var(--orange)' : 'var(--border)'}`,
-                      borderRadius: 'var(--radius-md)',
-                      color: form.accountType === type ? 'var(--orange)' : 'var(--text-secondary)',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      gap: '6px',
-                      transition: 'all 0.2s'
-                    }}
-                  >
-                    <span style={{ fontSize: '1.5rem' }}>{type === 'personal' ? '👤' : '🏪'}</span>
-                    <span style={{ fontWeight: 700, fontSize: '0.85rem', textTransform: 'capitalize' }}>{type}</span>
-                  </button>
-                ))}
+        {step === 1 ? (
+          <>
+            <h1 className="auth-title">Create Account</h1>
+            <p className="auth-subtitle">Join ClemenTine — takes 30 seconds</p>
+            <form onSubmit={handleRegister} className="auth-form">
+              <div className="form-group">
+                <label>Full Name</label>
+                <input value={name} onChange={e => setName(e.target.value)} placeholder="John Doe" disabled={loading} />
               </div>
-            </div>
+              <div className="form-group">
+                <label>Email Address</label>
+                <input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" disabled={loading} />
+              </div>
+              <div className="form-group">
+                <label>Account Type</label>
+                <div className="account-type-toggle">
+                  <button type="button"
+                    className={accountType === 'personal' ? 'active' : ''}
+                    onClick={() => setAccountType('personal')}>
+                    👤 Personal
+                  </button>
+                  <button type="button"
+                    className={accountType === 'agent' ? 'active' : ''}
+                    onClick={() => setAccountType('agent')}>
+                    🏪 Agent
+                  </button>
+                </div>
+              </div>
+              <div className="form-group">
+                <label>Set 5-Digit PIN</label>
+                <PinInput value={pin} onChange={setPin} disabled={loading} />
+              </div>
+              <div className="form-group">
+                <label>Confirm PIN</label>
+                <PinInput value={confirmPin} onChange={setConfirmPin} disabled={loading} />
+              </div>
+              <button type="submit" className="btn-primary" disabled={loading}>
+                {loading ? <span className="btn-loading"><span className="spinner" /> Creating…</span> : 'Create Account →'}
+              </button>
+            </form>
+          </>
+        ) : (
+          <>
+            <h1 className="auth-title">Verify Email</h1>
+            <p className="auth-subtitle">Enter the 6-digit OTP sent to <strong>{email}</strong></p>
 
-            <div className="input-group">
-              <label className="input-label">Full Name</label>
-              <input
-                className="input-field"
-                name="name"
-                value={form.name}
-                onChange={handleChange}
-                placeholder="e.g. Alice Rahman"
-                autoComplete="name"
-              />
-            </div>
+            {demoOtp && (
+              <div className="demo-hint" style={{ fontSize: '1.1rem', textAlign: 'center' }}>
+                🔑 Your OTP (demo): <strong style={{ letterSpacing: '.2em', color: '#FF7A2F' }}>{demoOtp}</strong>
+              </div>
+            )}
 
-            <div className="input-group">
-              <label className="input-label">Email Address</label>
-              <input
-                className="input-field"
-                name="email"
-                type="email"
-                value={form.email}
-                onChange={handleChange}
-                placeholder="you@example.com"
-                autoComplete="email"
-              />
-            </div>
-
-            <div className="input-group">
-              <label className="input-label">Phone Number</label>
-              <input
-                className="input-field"
-                name="phone"
-                type="tel"
-                value={form.phone}
-                onChange={handleChange}
-                placeholder="01XXXXXXXXX"
-                autoComplete="tel"
-              />
-            </div>
-
-            <button className="btn btn-primary" onClick={handleNext} style={{ marginTop: '4px' }}>
-              Continue →
-            </button>
-
-            <p style={{ textAlign: 'center', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-              Already have an account?{' '}
-              <Link to="/login" style={{ color: 'var(--orange)', fontWeight: 600, textDecoration: 'none' }}>
-                Sign In
-              </Link>
-            </p>
-          </div>
+            <form onSubmit={handleVerify} className="auth-form">
+              <div className="form-group">
+                <label>6-Digit OTP</label>
+                <input
+                  value={otp}
+                  onChange={e => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="123456"
+                  maxLength={6}
+                  style={{ fontSize: '1.5rem', letterSpacing: '.3em', textAlign: 'center' }}
+                  disabled={loading}
+                />
+              </div>
+              <button type="submit" className="btn-primary" disabled={loading || otp.length !== 6}>
+                {loading ? <span className="btn-loading"><span className="spinner" /> Verifying…</span> : 'Verify & Login →'}
+              </button>
+              <button type="button" className="btn-secondary" onClick={() => setStep(1)} disabled={loading}>
+                ← Back
+              </button>
+            </form>
+          </>
         )}
 
-        {step === 2 && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '24px', animation: 'fadeInUp 0.4s ease', alignItems: 'center' }}>
-            <div style={{ textAlign: 'center' }}>
-              <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.6rem', fontWeight: '800', marginBottom: '6px' }}>
-                Set Your PIN
-              </h2>
-              <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
-                Choose a secure 5-digit PIN to protect your account
-              </p>
-            </div>
-
-            <div style={{ width: '100%', background: 'rgba(255,122,47,0.06)', border: '1px solid rgba(255,122,47,0.15)', borderRadius: 'var(--radius-md)', padding: '16px', fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: '1.6' }}>
-              <strong style={{ color: 'var(--orange)' }}>🔒 Security Tips:</strong>
-              <ul style={{ marginTop: '6px', paddingLeft: '16px', listStyle: 'disc' }}>
-                <li>Don't use obvious patterns (12345)</li>
-                <li>Never share your PIN with anyone</li>
-                <li>ClemenTine will never ask for your PIN</li>
-              </ul>
-            </div>
-
-            <PinInput
-              label="Create 5-Digit PIN"
-              value={form.pin}
-              onChange={(val) => setForm({ ...form, pin: val })}
-              autoFocus
-            />
-
-            <PinInput
-              label="Confirm PIN"
-              value={form.confirmPin}
-              onChange={(val) => setForm({ ...form, confirmPin: val })}
-            />
-
-            <button
-              className="btn btn-primary"
-              onClick={handleSubmit}
-              disabled={loading || form.pin.length !== 5 || form.confirmPin.length !== 5}
-              style={{ width: '100%' }}
-            >
-              {loading ? <><div className="spinner" />Creating Account...</> : 'Create Account 🎉'}
-            </button>
-          </div>
+        {step === 1 && (
+          <p className="auth-switch">
+            Already have an account? <Link to="/login">Sign In</Link>
+          </p>
         )}
       </div>
     </div>
   );
-};
-
-export default Register;
+}
